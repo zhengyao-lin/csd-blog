@@ -1,6 +1,6 @@
 +++
 title = "Verified Compilation to Dataflow Circuits"
-date = 2026-05-02
+date = 2026-09-01
 
 [taxonomies]
 areas = ["Programming Languages"]
