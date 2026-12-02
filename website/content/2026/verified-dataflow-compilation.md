@@ -23,7 +23,7 @@ load) connected by message queues in between them.
 For example, in a circuit computing `(a + b) * (c - d)`, the `+` and `-` operators do not depend on
 each other, so they can run in either order or at the same time, while `*` waits for both results.
 
-Why does this matter? By representing programs as dataflow circuits, we can utilize more parallelism that is inherit in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
+Why does this matter? By representing programs as dataflow circuits, we can utilize more parallelism that is inherent in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
 Many recent works in computer architecture adopt the dataflow paradigm for better energy efficiency, performance, or both.
 For example, *reconfigurable dataflow architectures* (RDAs) [^riptide] [^pipestitch] [^ripple] [^tyr] [^plasticine]
 exploit this by mapping a program's dataflow circuit directly onto a grid of simple processing elements,
@@ -74,8 +74,8 @@ Figure 1. Dataflow circuit compiled from the loop body of the example.
 </center>
 
 Here, the `LD` operators stand for memory loads. For example, among the three `LD` operators at the top, the `LD Src` node corresponds to `u = Src[e]`, `LD W` corresponds to `W[e]`, and `LD Dst` corresponds to `v = Dst[e]`.
-The loaded values are fowarded to their consumers through the edges (which are FIFO queues).
-For instance, another `LD Dist` on the left takes the result of `u = Src[e]` and fetch `Dist[u]`.
+The loaded values are forwarded to their consumers through the edges (which are FIFO queues).
+For instance, another `LD Dist` on the left takes the result of `u = Src[e]` and fetches `Dist[u]`.
 
 The blue triangle gates marked with `T` are called *steer* operators, and they are used for encoding branching.
 Each steer operator takes an input value and a branch condition (in this case computed by the comparison operator `<`), forwards the value to the output if the condition is true, and otherwise discards the input.
@@ -113,8 +113,8 @@ that on certain execution schedules, the `LD` of `Dist` in the second iteration 
 
 For example, suppose edges 0 and 1 share a destination node (`Dst[0] = Dst[1]`).
 In the first iteration, `e = 0` is sent to the loop body.
-Before the loop body finishes executing for `e = 0`, the loop header `LH` can already start the next iteration by send `e = 1` to the loop body (i.e., the two iterations are executed in a pipelined fashion).
-As a result, before the `Dist[Dst[0]]` is correctly updated by the final store `ST`, the next iteration may read a stale value of `Dist[Dst[1]]`.
+Before the loop body finishes executing for `e = 0`, the loop header `LH` can already start the next iteration by sending `e = 1` to the loop body (i.e., the two iterations are executed in a pipelined fashion).
+As a result, before `Dist[Dst[0]]` is correctly updated by the final store `ST`, the next iteration may read a stale value of `Dist[Dst[1]]`.
 
 There are in general two solutions to the memory ordering issue.
 The first is to use a *load-store queue* [^dynamatic], which is an additional hardware unit that dynamically
@@ -209,7 +209,7 @@ In order to type-check `store_A(i, y)` (line 7), which may conflict with `load_A
 **Elaboration.**
 Capabilities and fences only exist in the type checker, but a dataflow circuit has no sequential order: an operator can only be made to wait through additional data dependencies.
 Therefore, using these capabilities and fence annotations, Wavelet then elaborates the source \\(\mathbb{L}\_{let}\\)
-program into an \\(\mathbb{L}^*\_{let}\\) program, which replaces the capability types and fences with data dependencies of explicit permission variables, which intuitively represents necessary memory orderings,
+program into an \\(\mathbb{L}^*\_{let}\\) program, which replaces the capability types and fences with data dependencies of explicit permission variables, which intuitively represent necessary memory orderings.
 ```Rust
 1  fn f(i: u32, n: u32, p: uniq A[i..n]) {
 2    if i < n {
