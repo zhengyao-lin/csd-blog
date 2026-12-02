@@ -1,6 +1,6 @@
 +++
 title = "Verified Compilation to Dataflow Circuits"
-date = 2026-09-01
+date = 2026-10-12
 
 [taxonomies]
 areas = ["Programming Languages"]
@@ -11,29 +11,33 @@ author = {name = "Zhengyao Lin", url = "https://zhengyao.page/" }
 committee = []
 +++
 
-*Dataflow architectures* are computer architectures designed to directly execute programs
-represented as *dataflow circuits*, which consist of a set of operators (instructions) with
-data dependencies between them, but without any implicit control flow (i.e., no "next"
-instruction, jumps, or basic blocks).
+Most processors today follow the *von Neumann* model: a program is a list of instructions,
+and the processor executes them one at a time, in the order given by a *program counter*[^ooo].
+After each instruction, the program counter moves to the next one, or jumps elsewhere for a branch or a loop.
+This order is fixed by the program text, even when two consecutive instructions have nothing to do with each other.
 
-The paradigm of dataflow has seen a re-emergence in reconfigurable dataflow architectures (RDAs)
-[^riptide] [^pipestitch] [^ripple] [^tyr] [^plasticine] and dynamically-scheduled high-level
-synthesis (HLS) [^dynamatic].
-In RDAs, since the program is compiled to a dataflow circuit ahead of time, the architecture can
-be designed to reduce energy costs in data movement (e.g., moving data between registers/cache/memory
-and ALUs) and handling instructions (e.g., fetching and decoding).
-These improvements can sometimes lead to over 100\\(\times\\) better energy efficiency compared
-to off-the-shelf low-power CPUs [^riptide].
-In dynamically-scheduled HLS [^dynamatic], by making operators in the dataflow circuit data-driven
-without following a static global schedule (i.e., asynchrony), we can achieve 6\\(\times\\) speedup
-on certain irregular workloads compared to traditional statically-scheduled HLS.
+*Dataflow architectures* take a different approach: there is no program counter, and an instruction
+runs as soon as its inputs are ready.
+Programs are represented as *dataflow circuits*: graphs of *operators* (e.g., an addition, branching, or a memory
+load) connected by message queues in between them.
+For example, in a circuit computing `(a + b) * (c - d)`, the `+` and `-` operators do not depend on
+each other, so they can run in either order or at the same time, while `*` waits for both results.
 
-A key problem, however, is that while dataflow and dynamic scheduling benefit energy efficiency and
-performance, they simultaneously create challenges for *correctness*.
-When programming RDAs or using dynamic HLS, the typical workflow is to compile a high-level sequential
-program (in C, for example) into an asynchronous dataflow circuit.
-Each instruction in the original sequential program is converted into a parallel operator in the
-dataflow circuit.
+Why does this matter? By representing programs as dataflow circuits, we can utilize more parallelism that is inherit in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
+Many recent works in computer architecture adopt the dataflow paradigm for better energy efficiency, performance, or both.
+For example, *reconfigurable dataflow architectures* (RDAs) [^riptide] [^pipestitch] [^ripple] [^tyr] [^plasticine]
+exploit this by mapping a program's dataflow circuit directly onto a grid of simple processing elements,
+achieving over 100\\(\times\\) better energy efficiency than low-power CPUs [^riptide].
+
+Dataflow can improve performance as well.
+*High-level synthesis* (HLS) compiles C-like programs into custom hardware,
+and it traditionally fixes
+when each operation runs at compile time (i.e., a static execution schedule).
+*Dynamically-scheduled* HLS [^dynamatic] instead compiles programs into dataflow circuits, letting each
+operator run as soon as its inputs arrive. This can achieve up to 6\\(\times\\) speedup on irregular workloads (programs with more complex control flow).
+
+However, these benefits in energy efficiency and performance come with challenges in *compiler correctness*.
+When programming RDAs or using dynamic HLS, we usually write an ordinary sequential program (e.g., in C) and rely on a compiler to turn it into a dataflow circuit, where every instruction becomes an operator running in parallel with the others.
 To enable realistic applications, these operators also access *shared memory*.
 As a result, even a simple sequential source program becomes a highly distributed system with both
 message passing and shared memory, along with potential deadlocks and data races.
@@ -48,7 +52,7 @@ Let us consider a simple example of dataflow compilation to get a sense of how i
 challenges are.
 Our example source program is a single relaxation step in the
 [Bellman-Ford algorithm](https://en.wikipedia.org/wiki/Bellman%E2%80%93Ford_algorithm).
-The input is a graph represented as an edge list, where each edge `e = 0 .. E - 1` has source vertex
+The input is a graph represented as an edge list, where each edge index `e` (from `0` to `E - 1`) has source vertex
 `Src[e]`, destination vertex `Dst[e]`, and weight `W[e]`.
 The current distance to each vertex is stored in the array `Dist`, and the loop below iterates through
 all edges and updates the distance to a vertex if a shorter path is found.
@@ -65,28 +69,28 @@ We first compile the loop body to the dataflow circuit below.
 
 <center>
 <img src="/2026/verified-dataflow-compilation/loop-body.svg" style="height: 18em" />
+
+Figure 1. Dataflow circuit compiled from the loop body of the example.
 </center>
 
-This dataflow circuit is essentially a collection of memory and arithmetic operations in the loop body:
-we have the load operators (`LD`) for each array that take an index to be loaded from, store operators
-(`ST`) that store the input value at the input index, and arithmetic operators (`+` and `<`).
-The two steer operators (`T`) are used for encoding branching.
-Each takes an input value and a branch condition (in this case computed by the comparison operator),
-forwards the value to the output if the condition is true, and otherwise discards the input.
-Besides the operators, the channels (edges) between them reflect the data- and control-dependencies
-in the source imperative program.
+Here, the `LD` operators stand for memory loads. For example, among the three `LD` operators at the top, the `LD Src` node corresponds to `u = Src[e]`, `LD W` corresponds to `W[e]`, and `LD Dst` corresponds to `v = Dst[e]`.
+The loaded values are fowarded to their consumers through the edges (which are FIFO queues).
+For instance, another `LD Dist` on the left takes the result of `u = Src[e]` and fetch `Dist[u]`.
 
-Semantically, these operators are data-driven and parallel: each acts like a small recursive process
-that repeatedly waits for inputs, does the operation, and pushes outputs to its output channels.
-The channels between them are queues with non-blocking sends (except on full buffer) and blocking reads.
-As a result, operators without dependencies between them can potentially run in parallel, modulo
+The blue triangle gates marked with `T` are called *steer* operators, and they are used for encoding branching.
+Each steer operator takes an input value and a branch condition (in this case computed by the comparison operator `<`), forwards the value to the output if the condition is true, and otherwise discards the input.
+
+Finally, if the condition `d < Dist[v]` is satisfied, the steer operators above would pass the value of `v` and `d` to the final `ST Dist` gate, which performs a memory store `Dist[v] = d` after receiving these two values.
+
+It's important to note that these operators are data-driven: they run as soon as there's input data available in their input queues.
+As a result, operators without dependencies/queues between them can potentially run in parallel, modulo
 hardware timing.
 For instance, the three loads for `Src`, `Dst`, `W` can be executed simultaneously, and then in the
 next step, the two loads for `Dist` and the addition `+` can also run in parallel.
 
 **Memory Ordering.**
 While such parallelism is great for performance, it also leads to correctness issues in memory ordering.
-To see this, we compile the loop header as well in the following extended circuit, where the additional
+To see this, we compile the loop header `for 0 <= e < E` from the same example in the following extended circuit, where the additional
 part of the circuit annotated with `LH` (for loop header) will emit a sequence of edge indices
 `0 .. E - 1` to the loop body circuit.
 Here, the carry operator (`C`) will forward its first input (`0`) as the initial value for the loop
@@ -95,6 +99,8 @@ it receives on the third input on the right.
 
 <center>
 <img src="/2026/verified-dataflow-compilation/loop-header.svg" style="height: 18em" />
+
+Figure 2. Full dataflow circuit of the example without memory ordering.
 </center>
 
 However, now we have an issue with memory ordering.
@@ -104,6 +110,11 @@ a read-after-write dependency.
 These dependencies are now lost due to the parallel semantics of dataflow circuits, since it is possible
 that on certain execution schedules, the `LD` of `Dist` in the second iteration runs in parallel with the
 `ST` of `Dist` in the first iteration, resulting in a potential *data race*.
+
+For example, suppose edges 0 and 1 share a destination node (`Dst[0] = Dst[1]`).
+In the first iteration, `e = 0` is sent to the loop body.
+Before the loop body finishes executing for `e = 0`, the loop header `LH` can already start the next iteration by send `e = 1` to the loop body (i.e., the two iterations are executed in a pipelined fashion).
+As a result, before the `Dist[Dst[0]]` is correctly updated by the final store `ST`, the next iteration may read a stale value of `Dist[Dst[1]]`.
 
 There are in general two solutions to the memory ordering issue.
 The first is to use a *load-store queue* [^dynamatic], which is an additional hardware unit that dynamically
@@ -120,6 +131,8 @@ These additional data dependencies are denoted by green edges below in our final
 
 <center>
 <img src="/2026/verified-dataflow-compilation/full.svg" style="height: 18em" />
+
+Figure 3. Full dataflow circuit of the example with memory ordering.
 </center>
 
 In tension with avoiding data races, the dataflow compiler still needs to extract as much parallelism
@@ -134,8 +147,8 @@ is full, blocking its own execution and potentially the execution of any upstrea
 In general, a correct dataflow compiler must make sure that over *all possible execution schedules*,
 the parallel dataflow circuit behaves equivalently to the source program.
 Larger applications may scale to hundreds of operators, such as the following dataflow circuit for computing
-SHA-256, compiled by the RipTide [^riptide] dataflow compiler, and debugging an incorrect dataflow circuit
-with data races and deadlocks would be a nightmare.
+SHA-256, compiled by the RipTide [^riptide] dataflow compiler.
+Debugging a large dataflow circuit with data races and deadlocks would be a nightmare.
 
 <center>
 <img src="/2026/verified-dataflow-compilation/sha256.svg" />
@@ -316,7 +329,10 @@ This work would not be possible without my awesome collaborators [Yi Cai](https:
 [Milijana Surbatovich](https://msurbatovich.github.io/), [Joshua Gancher](https://gancher.dev/),
 and [Bryan Parno](https://www.andrew.cmu.edu/user/bparno/).
 
-## References
+## References and Footnotes
+
+[^ooo]: Out-of-order CPUs do execute instructions in parallel, but they must find this parallelism at runtime in hardware while preserving the illusion of sequential execution.
+<br><br>
 
 [^riptide]: Graham Gobieski, Souradip Ghosh, Marijn Heule, Todd Mowry, Tony Nowatzki, Nathan Beckmann, and Brandon Lucia. 2022. RipTide: A Programmable, Energy-Minimal Dataflow Compiler and Architecture. In Proceedings of the 55th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO ’22), IEEE Press, Chicago, Illinois, USA, 546–564. <https://doi.org/10.1109/MICRO56248.2022.00046>
 <br></br>
