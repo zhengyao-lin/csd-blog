@@ -270,13 +270,11 @@ Together, these two results guarantee that the produced dataflow circuit behaves
 input source program over all schedules, and also rule out the possibility of any deadlock or data race
 in the dataflow circuit.
 
-A key novelty of Wavelet is how the determinacy property is formally verified in a modular way across the
-entire pipeline, without any changes to the forward simulation proofs.
-Our front-end type checker and elaboration validate an important assumption of our determinacy theorem,
-which is that there exists a placement of disjoint *permission tokens*, so that they can flow through the
-dataflow circuit in an affine way (i.e., no duplication or creation of new tokens).
-This guarantee is formulated as a progress property that is preserved through various forward simulations,
-and is then finally used for determinacy theorems at the dataflow level.
+A key novelty of Wavelet is how we prove determinacy without changing the forward simulation proofs.
+Intuitively, think of permissions as physical tokens that travel through the circuit along with the data: an operator can only access memory when it holds the right token, and tokens can be passed along but never copied.
+For example, in Figure 5, a single token for `A[i]` flows into `LD A` and then into `ST A`, so the two can never access `A[i]` at the same time, no matter how the circuit is scheduled.
+Our type checker ensures that the source program uses these tokens correctly, and then the forward simulation proofs carry this guarantee down to the dataflow circuit transparently (i.e., forward simulation does not need to reason about permission tokens).
+Finally, at the circuit level, we prove that every schedule gives the same result, as long as this guarantee of correct token usage is satisfied.
 
 ## Comparison with RipTide and LLVM CIRCT
 
