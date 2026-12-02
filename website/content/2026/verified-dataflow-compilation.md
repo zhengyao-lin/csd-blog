@@ -158,10 +158,14 @@ Figure 4. Dataflow circuit for SHA-256.
 
 ## Wavelet: A Formally Verified Dataflow Compiler
 
-The goal of our research is to use *formal verification* to prove the absence of any dataflow issues mentioned
+The goal of our research is to *formally verify* the absence of any dataflow issues mentioned
 in the previous section.
+Since these issues may only show up under rare execution schedules, testing gives little assurance, whereas a formal proof covers all schedules.
+
 We have recently built a prototype dataflow compiler called Wavelet [^wavelet], with its core passes verified
 in the [Lean](https://lean-lang.org/) theorem prover, guaranteeing that it always generates correct dataflow circuits.
+At a high level, Wavelet first makes memory ordering explicit in the sequential source program, where it is easier to
+reason about, and then compiles the program into a dataflow circuit, where memory ordering becomes ordinary data dependencies.
 We briefly summarize our approach in this section with examples, and refer the reader to our full paper [^wavelet]
 for details.
 
@@ -169,60 +173,66 @@ for details.
 The input language of Wavelet is a simple imperative language called \\(\mathbb{L}\_{let}\\), which is equipped
 with a *capability type system* that tracks which parts of memory are permitted to be accessed, and a construct
 called *fence* to soundly mark synchronization points.
+Intuitively, in this type system, any memory operation must obtain or wait for a suitable capability to execute: an operation can only read `A[k]` if it holds a read capability for `A[k]`,
+and a unique (write) capability cannot be held by two operations at once.
+This tells the compiler which memory operations may conflict and therefore need synchronization.
 
-\\(\mathbb{L}\_{let}\\) is currently embedded in Rust, and a lightly abridged example is shown below, where `f`
+\\(\mathbb{L}\_{let}\\) currently uses a Rust-like syntax with custom annotations (e.g., `#[cap(...)]` and `fence!()`),
+and a lightly abridged example is shown below, where `f`
 maps each element of the array `A` from `i` to `n` through another function `g`, whose body is omitted.
 ```Rust
-#[cap(A: uniq @ i..n)]
-fn f(i: u32, n: u32) {
-  if i < n {
-    let x = load_A(i);
-    let y = g(x);
-    fence!();
-    let () = store_A(i, y);
-    f(i + 1, n)
-  } else { () }
-}
-
-#[cap()]
-fn g(x: u32) -> u32 { ... }
+ 1  #[cap(A: uniq @ i..n)]
+ 2  fn f(i: u32, n: u32) {
+ 3    if i < n {
+ 4      let x = load_A(i);
+ 5      let y = g(x);
+ 6      fence!();
+ 7      let () = store_A(i, y);
+ 8      f(i + 1, n)
+ 9    } else { () }
+10  }
+11
+12  #[cap()]
+13  fn g(x: u32) -> u32 { ... }
 ```
 
 We only support tail recursion and branching as the two primitive control-flow constructs for a clearer
 correspondence to dataflow circuits, but most loops can be easily reduced to this form.
-Each function needs to be annotated with an initial *capability*, in this case `A: uniq @ i..n`, which means
+Each function needs to be annotated with an initial *capability*, in this case `A: uniq @ i..n` (line 1), which means
 that the function requires the unique or write capability for the array `A` from indices `i` to `n`.
 In the body, the user occasionally needs to add a `fence!()` annotation, which tells the type checker to
 reclaim any used capabilities for future memory operations.
-Here in the example, `load_A(i)` consumes the capability for `A[i]`.
-In order to type-check `store_A(i, y)`, which may conflict with `load_A(i)` if run in parallel, we have to add a
-`fence!()` for synchronization.
+Here in the example, `load_A(i)` (line 4) consumes the capability for `A[i]`.
+In order to type-check `store_A(i, y)` (line 7), which may conflict with `load_A(i)` if run in parallel, we have to add a
+`fence!()` (line 6) for synchronization.
 
 **Elaboration.**
-Using these capabilities and fence annotations, Wavelet then elaborates the source \\(\mathbb{L}\_{let}\\)
-program into an \\(\mathbb{L}^*\_{let}\\) program, which replaces the capability types and fences with
-explicit permission variables, and represents memory ordering with the data dependencies of permission variables.
+Capabilities and fences only exist in the type checker, but a dataflow circuit has no sequential order: an operator can only be made to wait through additional data dependencies.
+Therefore, using these capabilities and fence annotations, Wavelet then elaborates the source \\(\mathbb{L}\_{let}\\)
+program into an \\(\mathbb{L}^*\_{let}\\) program, which replaces the capability types and fences with data dependencies of explicit permission variables, which intuitively represents necessary memory orderings,
 ```Rust
-fn f(i: u32, n: u32, p: uniq A[i..n]) {
-  if i < n {
-    let (p1, p2) = join_split(p);     // p1: uniq A[i], p2: uniq A[i+1..n]
-    let (x, p3) = load_A(i, p1);      // p3: uniq A[i]
-    let y = g(x);
-    let ((), p4) = store_A(i, y, p3); // p4: uniq A[i]
-    f(i + 1, n, p2)
-  } else { () }
-}
+1  fn f(i: u32, n: u32, p: uniq A[i..n]) {
+2    if i < n {
+3      let (p1, p2) = join_split(p);     // p1: uniq A[i], p2: uniq A[i+1..n]
+4      let (x, p3) = load_A(i, p1);      // p3: uniq A[i]
+5      let y = g(x);
+6      let ((), p4) = store_A(i, y, p3); // p4: uniq A[i]
+7      f(i + 1, n, p2)
+8    } else { () }
+9  }
 ```
 Each permission variable denotes a unique or shared permission to a slice of an array and can only be used
 at most once (i.e., they are affine).
 The permission variables can be manipulated with a special ghost function `join_split(...)`, which combines
 the input permissions and splits them in a way that would satisfy the following usage of the output permissions.
+For example, the store on line 6 needs `p3`, which is only produced by the load on line 4, so the store must
+wait for the load, which is exactly what the `fence!()` stood for.
 
 In essence, this elaboration step converts *implicit* memory ordering enforced by sequential control flow
 into *explicit* data dependencies, in order to facilitate further compilation to dataflow circuits.
 At this point, any two adjacent operations in the program can reorder without affecting the final result,
 as long as no data dependency is violated.
-In particular, the call to `store_A` in the example and the tail recursive call to `f` can run in parallel,
+In particular, the call to `store_A` (line 6) and the tail recursive call to `f` (line 7) can run in parallel,
 since they do not have any data dependencies between them.
 
 This step for converting implicit memory dependencies into explicit data dependencies is inspired by RipTide
