@@ -152,6 +152,8 @@ Debugging a large dataflow circuit with data races and deadlocks would be a nigh
 
 <center>
 <img src="/2026/verified-dataflow-compilation/sha256.svg" />
+
+Figure 4. Dataflow circuit for SHA-256.
 </center>
 
 ## Wavelet: A Formally Verified Dataflow Compiler
@@ -233,6 +235,8 @@ The compiled example looks like the following.
 
 <center>
 <img src="/2026/verified-dataflow-compilation/wavelet-circuit.svg" style="height: 18em" />
+
+Figure 5. Dataflow circuit of `f`.
 </center>
 
 In Wavelet, each function is individually compiled to a dataflow circuit, potentially with references to
@@ -273,6 +277,8 @@ The results are shown below.
 
 <center>
 <img src="/2026/verified-dataflow-compilation/eval.svg" />
+
+Figure 6. Evaluation results comparing Wavelet against RipTide (first row) and LLVM CIRCT (second row) on 10 benchmark programs (x-axis). We show the relative performance and area compared to the baseline (RipTide or CIRCT).
 </center>
 
 RipTide is an RDA focusing on energy efficiency and general-purpose programmability, and we used dataflow-level
