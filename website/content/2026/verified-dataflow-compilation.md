@@ -271,7 +271,7 @@ in the dataflow circuit.
 
 Concurrency is what makes it difficult to reason about dataflow circuits, as shown in the previous examples, and determinacy is the important property that we need to show to rule out concurrency issues.
 A key novelty of Wavelet's proof methodology is how we reduce the proof effort by showing
-determinacy through the use of permission tokens.
+determinacy modularly by using permission tokens.
 Intuitively, think of permissions as physical tokens that travel through the circuit along with the data: an operator can only access memory when it holds the right token, and tokens can be passed along but never copied.
 For example, in Figure 5, a single token for `A[i]` flows into `LD A` and then into `ST A`, so the two can never access `A[i]` at the same time, no matter how the circuit is scheduled.
 Our type checker ensures that the source program uses these tokens correctly, and then the forward simulation proofs carry this guarantee down to the dataflow circuit transparently (i.e., forward simulation does not need to reason about permission tokens).
