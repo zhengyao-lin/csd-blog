@@ -14,7 +14,7 @@ committee = []
 Most processors today follow the *von Neumann* model: a program is a list of instructions,
 and the processor executes them one at a time, in the order given by a *program counter*[^ooo].
 After each instruction, the program counter moves to the next one, or jumps elsewhere for a branch or a loop.
-This order is fixed by the program text, even when two consecutive instructions have nothing to do with each other.
+This order is fixed by the program text, even when two instructions don't depend on each other's results.
 
 *Dataflow architectures* take a different approach: there is no program counter, and an instruction
 runs as soon as its inputs are ready.
@@ -23,7 +23,7 @@ load) connected by message queues in between them.
 For example, in a circuit computing `(a + b) * (c - d)`, the `+` and `-` operators do not depend on
 each other, so they can run in either order or at the same time, while `*` waits for both results.
 
-Why does this matter? By representing programs as dataflow circuits, we can utilize more parallelism that is inherent in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
+By representing programs as dataflow circuits, we can utilize more parallelism that is inherent in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
 Many recent works in computer architecture adopt the dataflow paradigm for better energy efficiency, performance, or both.
 For example, *reconfigurable dataflow architectures* (RDAs) [^riptide] [^pipestitch] [^ripple] [^tyr] [^plasticine]
 exploit this by mapping a program's dataflow circuit directly onto a grid of simple processing elements,
@@ -31,7 +31,7 @@ achieving over 100\\(\times\\) better energy efficiency than low-power CPUs [^ri
 
 Dataflow can improve performance as well.
 *High-level synthesis* (HLS) compiles C-like programs into custom hardware,
-and it traditionally fixes
+and HLS traditionally fixes
 when each operation runs at compile time (i.e., a static execution schedule).
 *Dynamically-scheduled* HLS [^dynamatic] instead compiles programs into dataflow circuits, letting each
 operator run as soon as its inputs arrive. This can achieve up to 6\\(\times\\) speedup on irregular workloads (programs with more complex control flow).
@@ -158,8 +158,7 @@ Figure 4. Dataflow circuit for SHA-256.
 
 ## Wavelet: A Formally Verified Dataflow Compiler
 
-The goal of our research is to *formally verify* the absence of any dataflow issues mentioned
-in the previous section.
+The goal of our research is to *formally verify* that the dataflow compiler produces correct dataflow circuits without any concurrency issues mentioned in the previous section.
 Since these issues may only show up under rare execution schedules, testing gives little assurance, whereas a formal proof covers all schedules.
 
 We have recently built a prototype dataflow compiler called Wavelet [^wavelet], with its core passes verified
@@ -270,7 +269,9 @@ Together, these two results guarantee that the produced dataflow circuit behaves
 input source program over all schedules, and also rule out the possibility of any deadlock or data race
 in the dataflow circuit.
 
-A key novelty of Wavelet is how we prove determinacy without changing the forward simulation proofs.
+Concurrency is what makes it difficult to reason about dataflow circuits, as shown in the previous examples, and determinacy is the important property that we need to show to rule out concurrency issues.
+A key novelty of Wavelet's proof methodology is how we reduce the proof effort by showing
+determinacy through the use of permission tokens.
 Intuitively, think of permissions as physical tokens that travel through the circuit along with the data: an operator can only access memory when it holds the right token, and tokens can be passed along but never copied.
 For example, in Figure 5, a single token for `A[i]` flows into `LD A` and then into `ST A`, so the two can never access `A[i]` at the same time, no matter how the circuit is scheduled.
 Our type checker ensures that the source program uses these tokens correctly, and then the forward simulation proofs carry this guarantee down to the dataflow circuit transparently (i.e., forward simulation does not need to reason about permission tokens).
@@ -347,6 +348,8 @@ and [Bryan Parno](https://www.andrew.cmu.edu/user/bparno/).
 
 [^ooo]: Out-of-order CPUs do execute instructions in parallel, but they must find this parallelism at runtime in hardware while preserving the illusion of sequential execution.
 <br><br>
+
+[^compcert]: Xavier Leroy. 2009. Formal verification of a realistic compiler. Commun. ACM 52, 7 (July 2009), 107–115. <https://doi.org/10.1145/1538788.1538814>
 
 [^riptide]: Graham Gobieski, Souradip Ghosh, Marijn Heule, Todd Mowry, Tony Nowatzki, Nathan Beckmann, and Brandon Lucia. 2022. RipTide: A Programmable, Energy-Minimal Dataflow Compiler and Architecture. In Proceedings of the 55th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO ’22), IEEE Press, Chicago, Illinois, USA, 546–564. <https://doi.org/10.1109/MICRO56248.2022.00046>
 <br></br>
