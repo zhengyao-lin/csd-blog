@@ -31,7 +31,7 @@ achieving over 100\\(\times\\) better energy efficiency than low-power CPUs [^ri
 
 Dataflow can improve performance as well.
 *High-level synthesis* (HLS) compiles C-like programs into custom hardware,
-and HLS traditionally fixes
+and traditional HLS compilers usually fix
 when each operation runs at compile time (i.e., a static execution schedule).
 *Dynamically-scheduled* HLS [^dynamatic] instead compiles programs into dataflow circuits, letting each
 operator run as soon as its inputs arrive. This can achieve up to 6\\(\times\\) speedup on irregular workloads (programs with more complex control flow).
@@ -348,8 +348,6 @@ and [Bryan Parno](https://www.andrew.cmu.edu/user/bparno/).
 
 [^ooo]: Out-of-order CPUs do execute instructions in parallel, but they must find this parallelism at runtime in hardware while preserving the illusion of sequential execution.
 <br><br>
-
-[^compcert]: Xavier Leroy. 2009. Formal verification of a realistic compiler. Commun. ACM 52, 7 (July 2009), 107–115. <https://doi.org/10.1145/1538788.1538814>
 
 [^riptide]: Graham Gobieski, Souradip Ghosh, Marijn Heule, Todd Mowry, Tony Nowatzki, Nathan Beckmann, and Brandon Lucia. 2022. RipTide: A Programmable, Energy-Minimal Dataflow Compiler and Architecture. In Proceedings of the 55th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO ’22), IEEE Press, Chicago, Illinois, USA, 546–564. <https://doi.org/10.1109/MICRO56248.2022.00046>
 <br></br>
