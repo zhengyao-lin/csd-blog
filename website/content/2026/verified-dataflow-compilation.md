@@ -14,17 +14,17 @@ committee = []
 Most processors today follow the *von Neumann* model: a program is a list of instructions,
 and the processor executes them one at a time, in the order given by a *program counter*[^ooo].
 After each instruction, the program counter moves to the next one, or jumps elsewhere for a branch or a loop.
-This order is fixed by the program text, even when two instructions don't depend on each other's results.
+This order is fixed by the program text, even when two instructions do not depend on each other's results.
 
-*Dataflow architectures* take a different approach: there is no program counter, and an instruction
-runs as soon as its inputs are ready.
+*Dataflow architectures* take a different approach. There is no program counter, and execution is *data-driven*: each operation runs as soon as its inputs arrive.
 Programs are represented as *dataflow circuits*: graphs of *operators* (e.g., an addition, branching, or a memory
 load) connected by message queues in between them.
 For example, in a circuit computing `(a + b) * (c - d)`, the `+` and `-` operators do not depend on
 each other, so they can run in either order or at the same time, while `*` waits for both results.
+Unlike explicit parallel programming models, dataflow exposes parallelism *implicitly* from data dependencies, requiring no special parallel constructs (such as `fork`) in the program [^arvind].
 
-By representing programs as dataflow circuits, we can utilize more parallelism that is inherent in the underlying hardware, and reduce overhead in control (fetching/decoding instructions) and data movement.
-Many recent works in computer architecture adopt the dataflow paradigm for better energy efficiency, performance, or both.
+Representing programs as dataflow circuits exposes more parallelism that is inherent in the underlying hardware, while reducing overhead in control (fetching/decoding instructions) and data movement.
+Recent work in computer architecture adopts the dataflow paradigm for better energy efficiency, performance, or both.
 For example, *reconfigurable dataflow architectures* (RDAs) [^riptide] [^pipestitch] [^ripple] [^tyr] [^plasticine]
 exploit this by mapping a program's dataflow circuit directly onto a grid of simple processing elements,
 achieving over 100\\(\times\\) better energy efficiency than low-power CPUs [^riptide].
@@ -37,7 +37,7 @@ when each operation runs at compile time (i.e., a static execution schedule).
 operator run as soon as its inputs arrive. This can achieve up to 6\\(\times\\) speedup on irregular workloads (programs with more complex control flow).
 
 However, these benefits in energy efficiency and performance come with challenges in *compiler correctness*.
-When programming RDAs or using dynamic HLS, we usually write an ordinary sequential program (e.g., in C) and rely on a compiler to turn it into a dataflow circuit, where every instruction becomes an operator running in parallel with the others.
+When programming RDAs or using dynamic HLS, programmers usually write an ordinary sequential program (e.g., in C) and rely on a compiler to turn it into a dataflow circuit, where every instruction becomes an operator running in parallel with the others.
 To enable realistic applications, these operators also access *shared memory*.
 As a result, even a simple sequential source program becomes a highly distributed system with both
 message passing and shared memory, along with potential deadlocks and data races.
@@ -50,6 +50,8 @@ dataflow circuit is equivalent to the source program.
 
 Let us consider a simple example of dataflow compilation to get a sense of how it works and what the
 challenges are.
+
+**A Dataflow Compilation Example.**
 Our example source program is a single relaxation step in the
 [Bellman-Ford algorithm](https://en.wikipedia.org/wiki/Bellman%E2%80%93Ford_algorithm).
 The input is a graph represented as an edge list, where each edge index `e` (from `0` to `E - 1`) has source vertex
@@ -74,7 +76,7 @@ Figure 1. Dataflow circuit compiled from the loop body of the example.
 </center>
 
 Here, the `LD` operators stand for memory loads. For example, among the three `LD` operators at the top, the `LD Src` node corresponds to `u = Src[e]`, `LD W` corresponds to `W[e]`, and `LD Dst` corresponds to `v = Dst[e]`.
-The loaded values are forwarded to their consumers through the edges (which are FIFO queues).
+The loaded values are forwarded to their consumers through the edges (which are FIFO queues[^untagged]).
 For instance, another `LD Dist` on the left takes the result of `u = Src[e]` and fetches `Dist[u]`.
 
 The blue triangle gates marked with `T` are called *steer* operators, and they are used for encoding branching.
@@ -113,8 +115,8 @@ that on certain execution schedules, the `LD` of `Dist` in the second iteration 
 
 For example, suppose edges 0 and 1 share a destination node (`Dst[0] = Dst[1]`).
 In the first iteration, `e = 0` is sent to the loop body.
-Before the loop body finishes executing for `e = 0`, the loop header `LH` can already start the next iteration by sending `e = 1` to the loop body (i.e., the two iterations are executed in a pipelined fashion).
-As a result, before `Dist[Dst[0]]` is correctly updated by the final store `ST`, the next iteration may read a stale value of `Dist[Dst[1]]`.
+Before the loop body finishes executing `e = 0`, the loop header `LH` can already start the next iteration by sending `e = 1` to the loop body (i.e., the two iterations are executed in a pipelined fashion).
+As a result, before `Dist[Dst[0]]` is correctly updated by the final store `ST`, the next iteration may race with it and read a stale value of `Dist[Dst[1]]`.
 
 There are in general two solutions to the memory ordering issue.
 The first is to use a *load-store queue* [^dynamatic], which is an additional hardware unit that dynamically
@@ -135,13 +137,13 @@ These additional data dependencies are denoted by green edges below in our final
 Figure 3. Full dataflow circuit of the example with memory ordering.
 </center>
 
-In tension with avoiding data races, the dataflow compiler still needs to extract as much parallelism
+In tension with adding synchronization to prevent such data races, the dataflow compiler still needs to extract as much parallelism
 as possible and avoid overly synchronizing the dataflow circuit, since otherwise it would lose the
 parallelism benefits of the hardware.
 
 **Other Correctness Issues.**
-Besides data races, *deadlocks* can also occur in an asynchronous dataflow circuit.
-The channels between operators have a finite buffer size, and a sender has to wait if its output channel
+Besides data races, *deadlocks* can also occur because these dataflow circuits are *asynchronous*: operators run independently without a global schedule, coordinating only with their neighbors through queues.
+In practice, the queues between operators have a finite buffer size, and a sender has to wait if its output queue
 is full, blocking its own execution and potentially the execution of any upstream operators.
 
 In general, a correct dataflow compiler must make sure that over *all possible execution schedules*,
@@ -172,7 +174,7 @@ for details.
 The input language of Wavelet is a simple imperative language called \\(\mathbb{L}\_{let}\\), which is equipped
 with a *capability type system* that tracks which parts of memory are permitted to be accessed, and a construct
 called *fence* to soundly mark synchronization points.
-Intuitively, in this type system, any memory operation must obtain or wait for a suitable capability to execute: an operation can only read `A[k]` if it holds a read capability for `A[k]`,
+Intuitively, in this type system, any memory operation must hold a suitable capability to be well-typed: an operation can only read `A[k]` if it holds a read capability for `A[k]`,
 and a unique (write) capability cannot be held by two operations at once.
 This tells the compiler which memory operations may conflict and therefore need synchronization.
 
@@ -198,9 +200,9 @@ maps each element of the array `A` from `i` to `n` through another function `g`,
 We only support tail recursion and branching as the two primitive control-flow constructs for a clearer
 correspondence to dataflow circuits, but most loops can be easily reduced to this form.
 Each function needs to be annotated with an initial *capability*, in this case `A: uniq @ i..n` (line 1), which means
-that the function requires the unique or write capability for the array `A` from indices `i` to `n`.
-In the body, the user occasionally needs to add a `fence!()` annotation, which tells the type checker to
-reclaim any used capabilities for future memory operations.
+that the function requires a unique (or write) capability for the array `A` from indices `i` to `n`.
+In the body, the user adds `fence!()` annotations to insert synchronization points so the type checker can
+soundly reclaim used capabilities for future memory operations (omitting a needed fence fails type checking, while extra fences only reduce parallelism).
 Here in the example, `load_A(i)` (line 4) consumes the capability for `A[i]`.
 In order to type-check `store_A(i, y)` (line 7), which may conflict with `load_A(i)` if run in parallel, we have to add a
 `fence!()` (line 6) for synchronization.
@@ -223,7 +225,7 @@ program into an \\(\mathbb{L}^*\_{let}\\) program, which replaces the capability
 Each permission variable denotes a unique or shared permission to a slice of an array and can only be used
 at most once (i.e., they are affine).
 The permission variables can be manipulated with a special ghost function `join_split(...)`, which combines
-the input permissions and splits them in a way that would satisfy the following usage of the output permissions.
+the input permissions and splits them in a way that satisfies the subsequent usage of the output permissions.
 For example, the store on line 6 needs `p3`, which is only produced by the load on line 4, so the store must
 wait for the load, which is exactly what the `fence!()` stood for.
 
@@ -265,17 +267,15 @@ about the compiler:
   meaning that the dataflow circuit has at least one schedule that provably behaves the same as the input program.
 - *Determinacy*: The dataflow circuit has a deterministic result, no matter which execution schedule we choose.
 
-Together, these two results guarantee that the produced dataflow circuit behaves exactly the same as the
-input source program over all schedules, and also rule out the possibility of any deadlock or data race
-in the dataflow circuit.
+Together, these two properties cover *all* schedules: since *at least one* schedule matches the source program (forward simulation) and *all* schedules produce the exact same result without deadlocking or racing (determinacy), every schedule of the dataflow circuit is guaranteed to match the source program.
 
 Concurrency is what makes it difficult to reason about dataflow circuits, as shown in the previous examples, and determinacy is the important property that we need to show to rule out concurrency issues.
 A key novelty of Wavelet's proof methodology is how we reduce the proof effort by showing
-determinacy modularly by using permission tokens.
-Intuitively, think of permissions as physical tokens that travel through the circuit along with the data: an operator can only access memory when it holds the right token, and tokens can be passed along but never copied.
+determinacy modularly through *permission tokens*, which are ghost values in our proof semantics corresponding to the elaborated permission variables (such as `p1` and `p3`, derived from the source capabilities).
+At runtime, synchronization edges simply carry control signals, while in our proof semantics, we view them as carrying ghost permission tokens that travel through the circuit alongside data: an operator can only access memory when it holds the right token, and tokens can be passed along but never copied.
 For example, in Figure 5, a single token for `A[i]` flows into `LD A` and then into `ST A`, so the two can never access `A[i]` at the same time, no matter how the circuit is scheduled.
-Our type checker ensures that the source program uses these tokens correctly, and then the forward simulation proofs carry this guarantee down to the dataflow circuit transparently (i.e., forward simulation does not need to reason about permission tokens).
-Finally, at the circuit level, we prove that every schedule gives the same result, as long as this guarantee of correct token usage is satisfied.
+Because compilation and forward simulation are parametric over data values, forward simulation treats permission tokens just like ordinary values and carries the type checker's guarantee of well-formed token usage down to the circuit without inspecting permissions.
+Finally, at the circuit level, we prove that every schedule gives the same result whenever this token-usage guarantee holds, after which the permission token payloads are erased to become control signals in hardware.
 
 ## Comparison with RipTide and LLVM CIRCT
 
@@ -346,8 +346,14 @@ and [Bryan Parno](https://www.andrew.cmu.edu/user/bparno/).
 
 ## References and Footnotes
 
-[^ooo]: Out-of-order CPUs do execute instructions in parallel, but they must find this parallelism at runtime in hardware while preserving the illusion of sequential execution.
-<br><br>
+[^ooo]: Out-of-order CPUs still appear sequential, but under the hood, extra hardware looks ahead as the program runs to execute independent instructions at the same time.
+<br></br>
+
+[^untagged]: Throughout this post, we focus on untagged and ordered dataflow rather than *tagged-token* dataflow (e.g., Arvind and Nikhil's architecture), where values carry dynamic tags and may reorder.
+<br></br>
+
+[^arvind]: Arvind and Rishiyur S. Nikhil. 1990. Executing a Program on the MIT Tagged-Token Dataflow Architecture. IEEE Transactions on Computers 39, 3 (March 1990), 300–318. <https://doi.org/10.1109/12.48862>
+<br></br>
 
 [^riptide]: Graham Gobieski, Souradip Ghosh, Marijn Heule, Todd Mowry, Tony Nowatzki, Nathan Beckmann, and Brandon Lucia. 2022. RipTide: A Programmable, Energy-Minimal Dataflow Compiler and Architecture. In Proceedings of the 55th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO ’22), IEEE Press, Chicago, Illinois, USA, 546–564. <https://doi.org/10.1109/MICRO56248.2022.00046>
 <br></br>
