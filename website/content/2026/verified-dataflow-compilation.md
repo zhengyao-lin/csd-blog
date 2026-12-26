@@ -1,6 +1,6 @@
 +++
 title = "Verified Compilation to Dataflow Circuits"
-date = 2026-12-02
+date = 2026-12-26
 
 [taxonomies]
 areas = ["Programming Languages"]
@@ -8,7 +8,11 @@ tags = ["Compiler Verification", "Theorem Proving", "Lean", "Dataflow", "HLS", "
 
 [extra]
 author = {name = "Zhengyao Lin", url = "https://zhengyao.page/" }
-committee = []
+committee = [
+  {name = "Stephanie Balzer", url = "https://www.cs.cmu.edu/~balzers/"},
+  {name = "Limin Jia", url = "https://www.andrew.cmu.edu/user/liminjia/"},
+  {name = "Zhihao Zhang", url = "https://jackfram.github.io/"}
+]
 +++
 
 Most processors today follow the *von Neumann* model: a program is a list of instructions,
@@ -343,6 +347,9 @@ and formal verification for these topics:
 This work would not be possible without my awesome collaborators [Yi Cai](https://tracycy.com/),
 [Milijana Surbatovich](https://msurbatovich.github.io/), [Joshua Gancher](https://gancher.dev/),
 and [Bryan Parno](https://www.andrew.cmu.edu/user/bparno/).
+I would like to thank [Stephanie Balzer](https://www.cs.cmu.edu/~balzers/),
+[Limin Jia](https://www.andrew.cmu.edu/user/liminjia/), and [Zhihao Zhang](https://jackfram.github.io/),
+for their helpful feedback and suggestions on this blog post.
 
 ## References and Footnotes
 
